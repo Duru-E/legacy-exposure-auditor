@@ -1,0 +1,90 @@
+---
+# Read-only legacy exposure & software inventory playbook.
+# Uses raw mode on Linux so target hosts do NOT need Python installed.
+
+- name: Audit Legacy Linux Hosts (Zero-Python Raw Mode)
+  hosts: linux_hosts
+  gather_facts: false
+  tasks:
+    - name: Collect OS, uptime, SSH settings, ports, and installed packages via raw SSH
+      ansible.builtin.raw: |
+        echo "=== HOSTNAME ==="
+        hostname
+        echo "=== OS ==="
+        uname -a
+        [ -f /etc/os-release ] && cat /etc/os-release || true
+        echo "=== UPTIME ==="
+        (uptime -s 2>/dev/null || who -b 2>/dev/null | awk '{print $3, $4}' || echo "UNKNOWN")
+        echo "=== SSH_CONFIG ==="
+        (grep -ihE '^[[:space:]]*(PermitRootLogin|PasswordAuthentication)[[:space:]]+' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null || echo "NO_READ_ACCESS")
+        echo "=== LISTENING_PORTS ==="
+        (ss -tuln 2>/dev/null || netstat -tuln 2>/dev/null || echo "NO_PORT_TOOL")
+        echo "=== PACKAGES ==="
+        (dpkg-query -W -f='${Package} ${Version}\n' 2>/dev/null || rpm -qa --qf '%{NAME} %{VERSION}-%{RELEASE}\n' 2>/dev/null || echo "NO_PKG_TOOL")
+      register: linux_audit
+      changed_when: false
+
+    - name: Ensure local collected directory exists on control node
+      ansible.builtin.file:
+        path: "{{ playbook_dir }}/collected"
+        state: directory
+        mode: "0750"
+      delegate_to: localhost
+
+    - name: Save Linux audit output to control node
+      ansible.builtin.copy:
+        content: "{{ linux_audit.stdout }}"
+        dest: "{{ playbook_dir }}/collected/{{ inventory_hostname }}_linux.txt"
+        mode: "0640"
+      delegate_to: localhost
+
+- name: Audit Legacy Windows Hosts (Read-Only)
+  hosts: windows_hosts
+  gather_facts: false
+  tasks:
+    - name: Collect OS, uptime, SMBv1 status, listening ports, and installed software
+      ansible.windows.win_shell: |
+        Write-Output "=== HOSTNAME ==="
+        $env:COMPUTERNAME
+        Write-Output "=== OS ==="
+        [System.Environment]::OSVersion.VersionString
+        Write-Output "=== UPTIME ==="
+        try {
+          (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToString("yyyy-MM-dd HH:mm:ss")
+        } catch {
+          Write-Output "UNKNOWN"
+        }
+        Write-Output "=== SMBV1 ==="
+        try {
+          $smb = Get-SmbServerConfiguration | Select-Object -ExpandProperty EnableSMB1Protocol
+          Write-Output "EnableSMB1Protocol=$smb"
+        } catch {
+          Write-Output "EnableSMB1Protocol=UNKNOWN"
+        }
+        Write-Output "=== LISTENING_PORTS ==="
+        Get-NetTCPConnection -State Listen | Select-Object -ExpandProperty LocalPort | Sort-Object -Unique
+        Write-Output "=== PACKAGES ==="
+        $paths = @(
+          "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*",
+          "HKLM:\Software\Wow6432Node\Windows\CurrentVersion\Uninstall\*"
+        )
+        Get-ItemProperty $paths -ErrorAction SilentlyContinue |
+          Where-Object { $_.DisplayName } |
+          ForEach-Object { "$($_.DisplayName) $($_.DisplayVersion)" } |
+          Sort-Object -Unique
+      register: win_audit
+      changed_when: false
+
+    - name: Ensure local collected directory exists on control node
+      ansible.builtin.file:
+        path: "{{ playbook_dir }}/collected"
+        state: directory
+        mode: "0750"
+      delegate_to: localhost
+
+    - name: Save Windows audit output to control node
+      ansible.builtin.copy:
+        content: "{{ win_audit.stdout }}"
+        dest: "{{ playbook_dir }}/collected/{{ inventory_hostname }}_windows.txt"
+        mode: "0640"
+      delegate_to: localhost
