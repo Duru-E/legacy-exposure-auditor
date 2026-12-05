@@ -1,0 +1,13 @@
+inventory.ini
+inventory.discovered.ini
+collected/
+report.html
+baseline.json
+kev_cache.json
+kernel_cache.json
+*.csv
+*.key
+*.pem
+id_ed25519*
+id_rsa*
+__pycache__/
