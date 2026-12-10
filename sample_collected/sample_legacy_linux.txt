@@ -1,0 +1,21 @@
+=== HOSTNAME ===
+legacy-lab-linux-01
+=== OS ===
+Linux legacy-lab-linux-01 5.15.0-91-generic #101-Ubuntu SMP x86_64 GNU/Linux
+PRETTY_NAME="Ubuntu 22.04.3 LTS"
+=== UPTIME ===
+2026-08-01 09:00:00
+=== SSH_CONFIG ===
+PermitRootLogin yes
+=== LISTENING_PORTS ===
+Netid State  Recv-Q Send-Q Local Address:Port Peer Address:Port
+tcp   LISTEN 0      128    0.0.0.0:22         0.0.0.0:*
+tcp   LISTEN 0      128    0.0.0.0:23         0.0.0.0:*
+tcp   LISTEN 0      128    0.0.0.0:80         0.0.0.0:*
+=== PACKAGES ===
+bash 5.1-6ubuntu1
+curl 7.81.0-1ubuntu1.15
+nginx 1.18.0-6ubuntu14.4
+openssh-server 1:8.9p1-3ubuntu0.6
+openssl 3.0.2-0ubuntu1.12
+sudo 1.9.9-1ubuntu2.4
