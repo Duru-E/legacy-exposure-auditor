@@ -547,6 +547,11 @@ def analyze_host(file_path: Path, kev_vulns: list[dict], kernel_info: dict) -> d
                 "is_kev": False,
             })
 
+    has_update_section = "PENDING_UPDATES" in sections and not is_windows
+    pending_raw = sections.get("PENDING_UPDATES", [])
+    update_check_ok = has_update_section and "NO_UPDATE_CHECK" not in pending_raw
+    pending_pkgs = {line.strip().lower() for line in pending_raw if line.strip()} if update_check_ok else set()
+
     kev_groups = match_packages_grouped_kev(packages, kev_vulns, is_windows)
     kev_cves = sorted({c["cve"] for grp in kev_groups for c in grp["cves"]})
     for grp in kev_groups:
@@ -556,16 +561,38 @@ def analyze_host(file_path: Path, kev_vulns: list[dict], kernel_info: dict) -> d
             f"<li><a href='https://nvd.nist.gov/vuln/detail/{html.escape(c['cve'])}' target='_blank' rel='noopener'>{html.escape(c['cve'])}</a> — {html.escape(c['name'])} (Due: {html.escape(c['due'])})</li>"
             for c in grp["cves"]
         )
+        grp_pkg_names = {pkg.split()[0].lower() for pkg in grp["packages"]}
+        matched_pending = sorted(grp_pkg_names & pending_pkgs)
+
         if is_windows:
+            sev, sev_rank = "HIGH", 1
+            status_note = ""
+            detail_suffix = "."
             cmd_html = f"Verify {html.escape(grp['product'])} is updated to the latest vendor release."
             cmd_text = f"Verify {grp['product']} is updated to the latest vendor release."
+        elif update_check_ok and not matched_pending:
+            sev, sev_rank = "INFO", 3
+            status_note = " — <em>no update pending in distro repo</em>"
+            detail_suffix = " (no update pending in distro repo)."
+            cmd_html = "Up to date with distro repo (likely backported; full OVAL/errata check not in scope)."
+            cmd_text = "Up to date with distro repo (likely backported; full OVAL/errata check not in scope)."
+        elif update_check_ok and matched_pending:
+            sev, sev_rank = "HIGH", 1
+            upd_pkg = matched_pending[0]
+            status_note = " — <strong>update available in distro repo</strong>"
+            detail_suffix = " (update available in distro repo)."
+            cmd_html = f"Update available: <code>sudo dnf upgrade {html.escape(upd_pkg)}</code> or <code>sudo apt upgrade {html.escape(upd_pkg)}</code>"
+            cmd_text = f"Update available: sudo dnf upgrade {upd_pkg} or sudo apt upgrade {upd_pkg}"
         else:
+            sev, sev_rank = "HIGH", 1
+            status_note = ""
+            detail_suffix = "."
             cmd_html = f"Verify distro patch: <code>dnf check-update {html.escape(grp['primary_pkg'])}</code> or <code>apt list --upgradable</code>"
             cmd_text = f"Verify distro patch: dnf check-update {grp['primary_pkg']} or apt list --upgradable"
 
         detail_html = (
             f"<strong>{html.escape(grp['product'])}</strong> ({len(grp['packages'])} package(s), e.g. <code>{html.escape(grp['packages'][0])}</code>) "
-            f"has <strong>{cve_count}</strong> CISA KEV entry/entries (latest: {html.escape(latest_cve['cve'])})."
+            f"has <strong>{cve_count}</strong> CISA KEV entry/entries (latest: {html.escape(latest_cve['cve'])}){status_note}."
         )
         action_html = (
             f"{cmd_html}"
@@ -573,14 +600,14 @@ def analyze_host(file_path: Path, kev_vulns: list[dict], kernel_info: dict) -> d
         )
         alerts.append({
             "host": hostname,
-            "severity": "HIGH",
-            "sev_rank": 1,
+            "severity": sev,
+            "sev_rank": sev_rank,
             "category": f"CISA KEV ({grp['product']})",
-            "detail": f"{grp['product']} ({grp['packages'][0]}) matches {cve_count} CISA KEV entries (latest: {latest_cve['cve']}).",
+            "detail": f"{grp['product']} ({grp['packages'][0]}) matches {cve_count} CISA KEV entries (latest: {latest_cve['cve']}){detail_suffix}",
             "detail_html": detail_html,
             "action_text": f"{cmd_text} | CVEs: {', '.join(c['cve'] for c in grp['cves'][:5])}",
             "action_html": action_html,
-            "is_kev": True,
+            "is_kev": sev == "HIGH",
         })
 
     return {
@@ -710,6 +737,7 @@ def render_html(hosts: list[dict], output_path: Path) -> None:
   .badge {{ padding: 0.2rem 0.5rem; border-radius: 4px; font-weight: 600; font-size: 0.78rem; }}
   .high {{ background: #fee2e2; color: #991b1b; }}
   .medium {{ background: #fef3c7; color: #92400e; }}
+  .info {{ background: #e0f2fe; color: #075985; }}
   .host-header {{ display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.7rem; }}
   .meta-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0.5rem; font-size: 0.88rem; margin-bottom: 0.9rem; }}
   .sub-block {{ margin-bottom: 0.85rem; font-size: 0.88rem; }}
@@ -746,6 +774,7 @@ def render_html(hosts: list[dict], output_path: Path) -> None:
       <option value="ALL">All Severities</option>
       <option value="HIGH">High Only</option>
       <option value="MEDIUM">Medium Only</option>
+      <option value="INFO">Info Only</option>
     </select>
   </div>
   <table id="findingsTable">

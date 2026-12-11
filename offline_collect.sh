@@ -21,6 +21,19 @@ OUT_FILE="$(hostname)_linux.txt"
   (ss -tuln 2>/dev/null || netstat -tuln 2>/dev/null || echo "NO_PORT_TOOL")
   echo "=== PACKAGES ==="
   (dpkg-query -W -f='${Package} ${Version}\n' 2>/dev/null || rpm -qa --qf '%{NAME} %{VERSION}-%{RELEASE}\n' 2>/dev/null || echo "NO_PKG_TOOL")
+  echo "=== PENDING_UPDATES ==="
+  if command -v dnf >/dev/null 2>&1; then
+    rc=0; out=$(dnf -q check-update 2>/dev/null) || rc=$?
+    if [ $rc -eq 0 ] || [ $rc -eq 100 ]; then
+      printf '%s\n' "$out" | awk 'NF>=2 && $1 !~ /^(Last|Obsoleting|Security)/ {sub(/\..*/, "", $1); print $1}'
+    else
+      echo "NO_UPDATE_CHECK"
+    fi
+  elif command -v apt-get >/dev/null 2>&1; then
+    apt-get -s upgrade 2>/dev/null | awk '/^Inst / {print $2}' || echo "NO_UPDATE_CHECK"
+  else
+    echo "NO_UPDATE_CHECK"
+  fi
 } > "$OUT_FILE"
 
 echo "Saved offline audit to: $OUT_FILE"
