@@ -85,6 +85,7 @@
           Where-Object { $_.DisplayName } |
           ForEach-Object { "$($_.DisplayName) $($_.DisplayVersion)" } |
           Sort-Object -Unique
+        exit 0
       register: win_audit
       changed_when: false
 
